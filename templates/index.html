@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>📚 کتاب‌یار هوشمند - Flask API</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;600;700&display=swap');
+* { font-family: 'Vazirmatn', sans-serif; box-sizing: border-box; }
+body {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    color: #e0e0e0; margin: 0; padding: 2rem; direction: rtl; min-height: 100vh;
+}
+.container { max-width: 1000px; margin: 0 auto; }
+.hero {
+    background: linear-gradient(135deg, #e94560, #0f3460);
+    border-radius: 16px; padding: 2rem; text-align: center; margin-bottom: 2rem;
+}
+.hero h1 { margin: 0; font-size: 2rem; }
+.hero p { margin-top: .5rem; opacity: .9; }
+.search-box { display: flex; gap: .5rem; margin-bottom: 1.5rem; }
+input[type=text] {
+    flex: 1; padding: .9rem; border-radius: 8px; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(255,255,255,.08); color: white; font-size: 1rem; direction: rtl;
+}
+button {
+    background: linear-gradient(135deg, #e94560, #c0392b); color: white; border: none;
+    border-radius: 8px; padding: .9rem 2rem; font-size: 1rem; cursor: pointer; font-weight: 600;
+}
+button:hover { opacity: .9; }
+.answer-box {
+    background: rgba(255,255,255,.07); border-right: 4px solid #e94560;
+    border-radius: 10px; padding: 1.2rem; margin: 1rem 0; line-height: 1.9; white-space: pre-wrap;
+}
+table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+th, td { padding: .6rem; text-align: right; border-bottom: 1px solid rgba(255,255,255,.1); font-size: .9rem; }
+th { color: #e94560; }
+a { color: #4cafef; text-decoration: none; }
+.badge { display: inline-block; background: rgba(233,69,96,.2); color: #e94560; border: 1px solid #e94560;
+    border-radius: 14px; padding: 2px 8px; font-size: .75rem; margin: 1px; }
+.loading { text-align: center; padding: 2rem; opacity: .7; }
+.meta-line { font-size: .85rem; opacity: .7; margin-bottom: 1rem; }
+.expanded-box { background: rgba(255,255,255,.04); border-radius: 8px; padding: .8rem; font-size: .85rem; margin-bottom: 1rem; opacity: .85; }
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="hero">
+        <h1>📚 کتاب‌یار هوشمند</h1>
+        <p>رابط Flask API | RAG + Query Expansion + Vector Search</p>
+    </div>
+
+    <div class="search-box">
+        <input type="text" id="queryInput" placeholder="مثال: بهترین رمان‌های ایرانی برای مطالعه کدام‌اند؟" />
+        <button onclick="doSearch()">🔍 جستجو</button>
+    </div>
+
+    <div id="results"></div>
+</div>
+
+<script>
+async function doSearch() {
+    const q = document.getElementById('queryInput').value.trim();
+    const resultsDiv = document.getElementById('results');
+    if (!q) { return; }
+
+    resultsDiv.innerHTML = '<div class="loading">⏳ در حال جستجو...</div>';
+
+    try {
+        const resp = await fetch('/search', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({query: q, n_results: 6})
+        });
+        const data = await resp.json();
+
+        if (data.error) {
+            resultsDiv.innerHTML = `<div class="answer-box">⚠️ ${data.error}</div>`;
+            return;
+        }
+
+        let html = '';
+        html += `<div class="meta-line">⏱️ زمان پاسخ: ${data.elapsed_seconds}s | تعداد نتایج: ${data.result_count}</div>`;
+        html += `<div class="expanded-box"><b>🔎 سوال گسترش‌یافته (Query Expansion):</b><br>${escapeHtml(data.expanded_query)}</div>`;
+        if (data.weak_match_warning) {
+            html += `<div class="answer-box" style="border-right-color:#f39c12;">ℹ️ موضوع دقیق سوال شما در پایگاه داده موجود نیست. نتایج زیر نزدیک‌ترین گزینه‌های موجود هستند.</div>`;
+        }
+        html += `<h3>🤖 پاسخ هوش مصنوعی</h3>`;
+        html += `<div class="answer-box">${escapeHtml(data.answer)}</div>`;
+
+        if (data.results && data.results.length > 0) {
+            html += '<h3>📋 جدول نتایج</h3>';
+            html += '<table><tr><th>رتبه</th><th>عنوان</th><th>نویسنده</th><th>مشابهت</th><th>Net Score</th><th>منبع</th><th>لینک</th></tr>';
+            for (const d of data.results) {
+                const linkText = d.link_note ? 'صفحه مرتبط*' : 'مشاهده';
+                const linkTitle = d.link_note ? ` title="${escapeHtml(d.link_note)}"` : '';
+                html += `<tr>
+                    <td>#${d.rank}</td>
+                    <td>${escapeHtml(d.title)}</td>
+                    <td>${escapeHtml(d.author)}</td>
+                    <td>${d.similarity_score}</td>
+                    <td>${d.net_score}</td>
+                    <td>${escapeHtml(d.source)}</td>
+                    <td><a href="${d.url}" target="_blank"${linkTitle}>${linkText}</a></td>
+                </tr>`;
+            }
+            html += '</table>';
+            if (data.results.some(d => d.link_note)) {
+                html += '<div class="meta-line" style="margin-top:.5rem;">* لینک دقیق صفحه‌ی این کتاب تأیید نشده؛ به صفحه‌ی دسته‌بندی/سایت مرتبط اشاره می‌کند.</div>';
+            }
+        } else {
+            html += '<div class="answer-box">هیچ کتاب مرتبطی یافت نشد.</div>';
+        }
+
+        resultsDiv.innerHTML = html;
+    } catch (e) {
+        resultsDiv.innerHTML = `<div class="answer-box">خطا در ارتباط با سرور: ${e}</div>`;
+    }
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+document.getElementById('queryInput').addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') doSearch();
+});
+</script>
+</body>
+</html>
